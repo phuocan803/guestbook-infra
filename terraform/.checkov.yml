@@ -1,0 +1,13 @@
+directory:
+  - terraform
+framework:
+  - terraform
+download-external-modules: true
+compact: true
+soft-fail: false
+skip-check:
+  - CKV_AWS_3     
+  - CKV2_AWS_2    
+  - CKV2_AWS_5    
+  - CKV2_AWS_12   
+  - CKV_TF_1      
