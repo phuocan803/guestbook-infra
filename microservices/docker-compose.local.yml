@@ -1,0 +1,30 @@
+# Local smoke test only; the pipeline does not use this file
+services:
+  redis-master: { image: "redis:7.4-alpine" }
+  like-redis:   { image: "redis:7.4-alpine" }
+  nats:
+    image: "nats:2.10-alpine"
+    command: ["--jetstream"]
+  entry-service:
+    build: ./entry-service
+    environment:
+      REDIS_MASTER_ADDR: redis-master:6379
+      REDIS_REPLICA_ADDR: redis-master:6379
+      NATS_URL: nats://nats:4222
+    depends_on: [redis-master, nats]
+  like-service:
+    build: ./like-service
+    environment:
+      REDIS_ADDR: like-redis:6379
+      NATS_URL: nats://nats:4222
+    depends_on: [like-redis, nats]
+  web:
+    build: ./web
+  gateway:
+    build: ./gateway
+    ports: ["3000:3000"]
+    environment:
+      WEB_URL: http://web:3001
+      ENTRY_SERVICE_URL: http://entry-service:8080
+      LIKE_SERVICE_URL: http://like-service:8082
+    depends_on: [web, entry-service, like-service]
