@@ -1,7 +1,7 @@
 {
   "pipeline": {
     "name": "guest-book-cfn-pipeline",
-    "roleArn": "__LAB_ROLE_ARN__",
+    "roleArn": "__CI_ROLE_ARN__",
     "artifactStore": { "type": "S3", "location": "__ARTIFACT_BUCKET__" },
     "stages": [
       {
@@ -34,7 +34,7 @@
             "TemplatePath": "BuildArtifact::.generated/lab.packaged.yaml",
             "TemplateConfiguration": "BuildArtifact::.generated/codepipeline-params.json",
             "Capabilities": "CAPABILITY_IAM,CAPABILITY_NAMED_IAM,CAPABILITY_AUTO_EXPAND",
-            "RoleArn": "__LAB_ROLE_ARN__"
+            "RoleArn": "__CI_ROLE_ARN__"
           },
           "inputArtifacts": [{ "name": "BuildArtifact" }]
         }]
