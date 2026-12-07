@@ -1,0 +1,98 @@
+name: "Terraform CI/CD with Checkov"
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["terraform/**", ".github/workflows/terraform-ci-cd.yml"]
+  push:
+    branches: [main]
+    paths: ["terraform/**", ".github/workflows/terraform-ci-cd.yml"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Interation in AWS"
+        type: choice
+        options: [apply, destroy]
+        default: apply
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-lab
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: "1.10.5"
+  TF_DIR: terraform/environments/lab
+
+jobs:
+  validate-and-scan:
+    name: "Validate & Checkov Security Gate"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform CLI
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform format check
+        run: terraform fmt -check -recursive terraform/
+
+      - name: Terraform init (no backend) & validate
+        run: |
+          terraform -chdir=${{ env.TF_DIR }} init -backend=false -input=false
+          terraform -chdir=${{ env.TF_DIR }} validate
+
+      - name: Checkov IaC security scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          config_file: terraform/.checkov.yml
+
+  deploy:
+    name: "Terraform Plan & Apply"
+    needs: validate-and-scan
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform CLI
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Configure AWS credentials (AWS Academy session)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Write terraform.tfvars from secret
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          TFVARS: ${{ secrets.TFVARS }}
+        run: printf '%s\n' "$TFVARS" > terraform.tfvars
+
+      - name: Terraform init (S3 remote state)
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform init -input=false -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}"
+
+      - name: Terraform plan & apply / destroy
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          if [ "${{ github.event.inputs.action }}" = "destroy" ]; then
+            terraform destroy -auto-approve -input=false
+          else
+            terraform plan -input=false -out=tfplan.binary
+            terraform apply -auto-approve -input=false tfplan.binary
+            terraform output -json inventory
+          fi
