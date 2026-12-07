@@ -35,6 +35,8 @@ phases:
   build:
     commands:
       - echo "== [3/3] Taskcat deploy test"
+      # taskcat does not upload hidden directories, so copy the template out of .generated/
+      - mkdir -p build && cp .generated/lab.packaged.yaml build/lab.packaged.yaml
       - taskcat test run --minimal-output
   post_build:
     commands:
