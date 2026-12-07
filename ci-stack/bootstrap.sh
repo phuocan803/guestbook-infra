@@ -20,8 +20,13 @@ PW=$(cat .sonar-admin)
 TOKEN=$(curl -fs -u "admin:$PW" -X POST "$SQ/api/user_tokens/generate" \
   --data-urlencode "name=jenkins-$(date +%s)" --data-urlencode type=GLOBAL_ANALYSIS_TOKEN \
   | sed -E 's/.*"token":"([^"]+)".*/\1/')
-curl -fs -u "admin:$PW" -X POST "$SQ/api/webhooks/create" \
-  --data-urlencode name=jenkins --data-urlencode url=http://jenkins:8080/sonarqube-webhook/ >/dev/null || true
+# Jenkins sits on the private compose network, which webhook validation blocks by default
+curl -fs -u "admin:$PW" -X POST "$SQ/api/settings/set" \
+  --data-urlencode key=sonar.validateWebhooks.allowedAddresses --data-urlencode values=172.16.0.0/12
+if ! curl -fs -u "admin:$PW" "$SQ/api/webhooks/list" | grep -q sonarqube-webhook; then
+  curl -fs -u "admin:$PW" -X POST "$SQ/api/webhooks/create" \
+    --data-urlencode name=jenkins --data-urlencode url=http://jenkins:8080/sonarqube-webhook/ >/dev/null
+fi
 curl -fs -u "admin:$PW" -X POST "$SQ/api/settings/set" \
   --data-urlencode key=sonar.forceAuthentication --data-urlencode value=false
 
