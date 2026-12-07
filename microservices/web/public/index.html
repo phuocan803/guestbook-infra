@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guestbook - NT548 Lab 02</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Guestbook</h1>
+    <p class="sub">gateway / web / entry-service (Redis) / like-service (like-redis) / NATS events</p>
+    <form id="form">
+      <input id="msg" maxlength="280" placeholder="Write a message..." autocomplete="off" required>
+      <button type="submit">Send</button>
+    </form>
+    <p id="status" role="status"></p>
+    <ul id="entries"></ul>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

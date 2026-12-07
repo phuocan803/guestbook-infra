@@ -32,4 +32,4 @@ and fill in the actual deployment values. Do not commit the local parameter file
 
 Delete the parent stack and check for remaining billable resources.
 
-Deployment and connectivity have not yet been verified.
+Deployment was verified through CodePipeline (Source, Build with cfn-lint and Taskcat, Deploy).

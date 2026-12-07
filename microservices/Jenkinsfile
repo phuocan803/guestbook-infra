@@ -1,0 +1,125 @@
+// Job Jenkins: "Pipeline script from SCM", repo guestbook-infra, Script Path microservices/Jenkinsfile
+def ALL_SERVICES = ["web", "gateway", "entry-service", "like-service"]
+def changed = []
+
+pipeline {
+    agent any
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
+    environment {
+        AWS_REGION   = "us-east-1"
+        AWS_ACCOUNT  = credentials("aws-account-id")
+        ECR_REGISTRY = "${AWS_ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+        K8S_NS       = "guestbook"
+    }
+    stages {
+        stage("1. Checkout & Detect Changed Services") {
+            steps {
+                checkout scm
+                script {
+                    env.IMAGE_TAG = "${sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()}-b${BUILD_NUMBER}"
+                    def base = env.GIT_PREVIOUS_SUCCESSFUL_COMMIT
+                    def diff = base ? sh(script: "git diff --name-only ${base} HEAD", returnStdout: true) : ""
+                    for (svc in ALL_SERVICES) {
+                        def missing = sh(script: "kubectl get deploy ${svc} -n ${K8S_NS} >/dev/null 2>&1", returnStatus: true) != 0
+                        if (!base || missing || diff.contains("microservices/${svc}/")) {
+                            changed << svc
+                        }
+                    }
+                    echo "Changed microservices: ${changed ?: 'none (manifests only)'}"
+                }
+            }
+        }
+        stage("2. Unit Test & Coverage") {
+            steps {
+                script {
+                    def jobs = [:]
+                    for (svc in ALL_SERVICES) {
+                        def s = svc
+                        jobs[s] = { dir("microservices/${s}") { sh "go test -v -coverprofile=coverage.out ./..." } }
+                    }
+                    parallel jobs
+                }
+            }
+        }
+        stage("3. SonarQube Scan & Quality Gate") {
+            steps {
+                dir("microservices") {
+                    withSonarQubeEnv("SonarQube-Server") {
+                        sh "sonar-scanner"
+                    }
+                }
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+        stage("4. Trivy Filesystem & IaC Scan") {
+            steps {
+                dir("microservices") {
+                    sh "trivy fs --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 0 ."
+                    sh "trivy config --severity HIGH,CRITICAL --exit-code 0 ."
+                }
+            }
+        }
+        stage("5. Docker Build & Trivy Image Gate") {
+            when { expression { !changed.isEmpty() } }
+            steps {
+                script {
+                    for (svc in changed) {
+                        def image = "${ECR_REGISTRY}/guestbook/${svc}:${IMAGE_TAG}"
+                        sh "docker build -t ${image} microservices/${svc}"
+                        sh "trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 ${image}"
+                    }
+                }
+            }
+        }
+        stage("6. Push Images to Amazon ECR") {
+            when { expression { !changed.isEmpty() } }
+            steps {
+                sh "aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}"
+                script {
+                    for (svc in changed) {
+                        sh "docker push ${ECR_REGISTRY}/guestbook/${svc}:${IMAGE_TAG}"
+                    }
+                }
+            }
+        }
+        stage("7. Deploy RollingUpdate to Amazon EKS") {
+            steps {
+                dir("microservices/k8s") {
+                    script {
+                        sh "sed -i 's|ECR_REGISTRY|${ECR_REGISTRY}|' kustomization.yaml"
+                        for (svc in ALL_SERVICES) {
+                            def tag = changed.contains(svc) ? env.IMAGE_TAG : sh(
+                                script: "kubectl get deploy ${svc} -n ${K8S_NS} -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's|.*:||'",
+                                returnStdout: true).trim()
+                            sh "sed -i '/name: ${svc}\$/,/newTag:/ s|newTag: .*|newTag: ${tag}|' kustomization.yaml"
+                        }
+                        sh "kubectl apply -k ."
+                        for (d in ["redis-master", "redis-replica", "like-redis", "nats"] + ALL_SERVICES) {
+                            sh "kubectl rollout status deployment/${d} -n ${K8S_NS} --timeout=180s"
+                        }
+                        sh "kubectl get deploy,pods,svc -n ${K8S_NS} -o wide"
+                    }
+                }
+            }
+        }
+    }
+    post {
+        always {
+            script {
+                for (svc in changed) {
+                    sh "docker rmi ${ECR_REGISTRY}/guestbook/${svc}:${IMAGE_TAG} || true"
+                }
+            }
+        }
+        success { echo "Deployed ${changed ?: 'no new images'} with tag ${env.IMAGE_TAG}" }
+        failure { echo "Pipeline stopped at a quality or security gate" }
+    }
+}

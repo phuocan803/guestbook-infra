@@ -1,0 +1,20 @@
+FROM golang:1.26 AS go
+
+FROM jenkins/jenkins:lts-jdk21
+USER root
+COPY --from=go /usr/local/go /usr/local/go
+RUN apt-get update && apt-get install -y --no-install-recommends curl unzip ca-certificates git docker-cli && \
+    rm -rf /var/lib/apt/lists/* && \
+    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o awscliv2.zip && \
+    unzip -q awscliv2.zip && ./aws/install && rm -rf aws awscliv2.zip && \
+    curl -fsSLO https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl && \
+    install -m 0755 kubectl /usr/local/bin/kubectl && rm -f kubectl && \
+    curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/v0.69.3/contrib/install.sh | sh -s -- -b /usr/local/bin v0.69.3 && \
+    curl -fsSL https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-7.2.0.5079.zip -o sonar.zip && \
+    unzip -q sonar.zip -d /opt && ln -s /opt/sonar-scanner-7.2.0.5079/bin/sonar-scanner /usr/local/bin/sonar-scanner && rm -f sonar.zip
+ENV PATH="/usr/local/go/bin:${PATH}"
+
+RUN jenkins-plugin-cli --plugins workflow-aggregator git sonar pipeline-stage-view \
+    configuration-as-code job-dsl timestamper credentials-binding
+ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false" \
+    CASC_JENKINS_CONFIG=/var/jenkins_home/casc.yaml

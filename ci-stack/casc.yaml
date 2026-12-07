@@ -1,0 +1,46 @@
+jenkins:
+  systemMessage: "guestbook CI (reachable only through the bastion SSH tunnel)"
+  numExecutors: 2
+  authorizationStrategy: unsecured
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: aws-account-id
+              description: "AWS account ID for the ECR registry"
+              secret: "${AWS_ACCOUNT_ID}"
+          - string:
+              scope: GLOBAL
+              id: sonar-token
+              description: "SonarQube global analysis token"
+              secret: "${SONAR_TOKEN}"
+
+unclassified:
+  sonarGlobalConfiguration:
+    buildWrapperEnabled: true
+    installations:
+      - name: "SonarQube-Server"
+        serverUrl: "http://sonarqube:9000"
+        credentialsId: sonar-token
+
+jobs:
+  - script: >
+      pipelineJob('guestbook-microservices') {
+        description('Build, scan and deploy the guestbook microservices to Amazon EKS')
+        properties { pipelineTriggers { triggers { pollSCM { scmpoll_spec('H/2 * * * *') } } } }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('${GIT_REPO_URL}') }
+                branch('*/${GIT_BRANCH}')
+              }
+            }
+            scriptPath('microservices/Jenkinsfile')
+            lightweight(false)
+          }
+        }
+      }
