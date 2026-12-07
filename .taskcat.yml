@@ -6,7 +6,7 @@ project:
 
 tests:
   lab-nested-stack-test:
-    template: .generated/lab.packaged.yaml
+    template: build/lab.packaged.yaml
     parameters:
       NamePrefix: tcat-cfn
       AvailabilityZone: us-east-1a

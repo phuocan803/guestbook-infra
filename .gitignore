@@ -16,6 +16,7 @@ crash.*.log
 cloudformation/parameters/lab.parameters.json
 **/backend.hcl
 .generated/
+build/
 __pycache__/
 *.pyc
 ~$*.docx
