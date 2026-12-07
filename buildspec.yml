@@ -1,0 +1,47 @@
+version: 0.2
+
+env:
+  variables:
+    AWS_DEFAULT_REGION: us-east-1
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.11
+    commands:
+      - pip install --upgrade pip
+      - pip install cfn-lint taskcat "setuptools<80"
+      - cfn-lint --version && taskcat --version
+  pre_build:
+    commands:
+      - echo "== [1/3] cfn-lint on child templates"
+      - cfn-lint cloudformation/templates/*.yaml
+      - mkdir -p .generated
+      - >
+        python3 -c "import json;
+        p = json.load(open('cloudformation/parameters/lab.parameters.json'));
+        cfg = {'Parameters': {x['ParameterKey']: x['ParameterValue'] for x in p},
+               'Tags': {'Project': 'guestbook-infra', 'Lab': 'lab2', 'ManagedBy': 'CodePipeline-CloudFormation'}};
+        json.dump(cfg, open('.generated/codepipeline-params.json', 'w'), indent=2)"
+      - echo "== [2/3] Package nested stacks on S3"
+      - >
+        aws cloudformation package
+        --template-file cloudformation/stacks/lab.yaml
+        --s3-bucket "$ARTIFACT_BUCKET"
+        --s3-prefix cfn-nested
+        --output-template-file .generated/lab.packaged.yaml
+        --region us-east-1
+      - cfn-lint .generated/lab.packaged.yaml
+  build:
+    commands:
+      - echo "== [3/3] Taskcat deploy test"
+      - taskcat test run --minimal-output
+  post_build:
+    commands:
+      - echo "END, CODEBUILD_BUILD_SUCCEEDING=$CODEBUILD_BUILD_SUCCEEDING"
+
+artifacts:
+  files:
+    - .generated/lab.packaged.yaml
+    - .generated/codepipeline-params.json
+  discard-paths: no
