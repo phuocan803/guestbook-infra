@@ -35,6 +35,8 @@ phases:
   build:
     commands:
       - echo "== [3/3] Taskcat deploy test"
+      # Taskcat bo qua thu muc an (.generated) khi dong bo len S3, nen chep template ra build/
+      - mkdir -p build && cp .generated/lab.packaged.yaml build/lab.packaged.yaml
       - taskcat test run --minimal-output
   post_build:
     commands:
