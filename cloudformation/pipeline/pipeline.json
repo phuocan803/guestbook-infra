@@ -1,0 +1,44 @@
+{
+  "pipeline": {
+    "name": "guest-book-cfn-pipeline",
+    "roleArn": "__LAB_ROLE_ARN__",
+    "artifactStore": { "type": "S3", "location": "__ARTIFACT_BUCKET__" },
+    "stages": [
+      {
+        "name": "Source",
+        "actions": [{
+          "name": "CodeCommitSource",
+          "actionTypeId": { "category": "Source", "owner": "AWS", "provider": "CodeCommit", "version": "1" },
+          "configuration": { "RepositoryName": "guest-book-infra-cfn", "BranchName": "main", "PollForSourceChanges": "true" },
+          "outputArtifacts": [{ "name": "SourceArtifact" }]
+        }]
+      },
+      {
+        "name": "Build",
+        "actions": [{
+          "name": "LintPackageAndTaskcat",
+          "actionTypeId": { "category": "Build", "owner": "AWS", "provider": "CodeBuild", "version": "1" },
+          "configuration": { "ProjectName": "guest-book-cfn-verify" },
+          "inputArtifacts": [{ "name": "SourceArtifact" }],
+          "outputArtifacts": [{ "name": "BuildArtifact" }]
+        }]
+      },
+      {
+        "name": "Deploy",
+        "actions": [{
+          "name": "DeployLabCfnStack",
+          "actionTypeId": { "category": "Deploy", "owner": "AWS", "provider": "CloudFormation", "version": "1" },
+          "configuration": {
+            "ActionMode": "CREATE_UPDATE",
+            "StackName": "lab-cfn",
+            "TemplatePath": "BuildArtifact::.generated/lab.packaged.yaml",
+            "TemplateConfiguration": "BuildArtifact::.generated/codepipeline-params.json",
+            "Capabilities": "CAPABILITY_IAM,CAPABILITY_NAMED_IAM,CAPABILITY_AUTO_EXPAND",
+            "RoleArn": "__LAB_ROLE_ARN__"
+          },
+          "inputArtifacts": [{ "name": "BuildArtifact" }]
+        }]
+      }
+    ]
+  }
+}
