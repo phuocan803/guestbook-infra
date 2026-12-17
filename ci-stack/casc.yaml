@@ -39,7 +39,7 @@ jobs:
                 branch('*/${GIT_BRANCH}')
               }
             }
-            scriptPath('microservices/Jenkinsfile')
+            scriptPath('Jenkinsfile')
             lightweight(false)
           }
         }

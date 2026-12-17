@@ -2,7 +2,7 @@
 # Starts SonarQube, creates a token and webhook, then starts Jenkins configured by JCasC.
 set -euo pipefail
 cd "$(dirname "$0")"
-GIT_REPO_URL=${GIT_REPO_URL:-https://github.com/phuocan803/guestbook-infra.git}
+GIT_REPO_URL=${GIT_REPO_URL:-https://github.com/phuocan803/guestbook-app.git}
 GIT_BRANCH=${GIT_BRANCH:-main}
 SQ=http://localhost:9000
 

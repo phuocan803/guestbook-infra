@@ -51,4 +51,5 @@ Terraform and CloudFormation deploy separate resources to avoid ownership confli
 - [Terraform deployment](terraform/README.md)
 - [CloudFormation deployment](cloudformation/README.md)
 - [Verification instructions](terraform/tests/README.md)
+- Application code (microservices, k8s manifests, Jenkinsfile): [guestbook-app](https://github.com/phuocan803/guestbook-app)
 
