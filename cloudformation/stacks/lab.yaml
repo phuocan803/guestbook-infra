@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Lab 1 modular infrastructure parent stack
+Description: Lab modular infrastructure parent stack (Lab 1 network/compute and Lab 2 task 3 EKS)
 Parameters:
   NamePrefix:
     Type: String
@@ -25,6 +25,42 @@ Parameters:
     Default: t3.micro
   KeyName:
     Type: AWS::EC2::KeyPair::KeyName
+  # Lab 2, task 3 (EKS); every Eks* parameter has a default
+  EksVpcCidr:
+    Type: String
+    Default: 10.50.0.0/16
+  EksAvailabilityZone1:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Default: us-east-1a
+  EksAvailabilityZone2:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Default: us-east-1b
+  EksPublicSubnet1Cidr:
+    Type: String
+    Default: 10.50.1.0/24
+  EksPublicSubnet2Cidr:
+    Type: String
+    Default: 10.50.2.0/24
+  EksPrivateSubnet1Cidr:
+    Type: String
+    Default: 10.50.11.0/24
+  EksPrivateSubnet2Cidr:
+    Type: String
+    Default: 10.50.12.0/24
+  EksKubernetesVersion:
+    Type: String
+    Default: '1.35'
+  EksAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  EksRoleName:
+    Type: String
+    Default: LabRole
+    Description: AWS Academy blocks iam:CreateRole, so EKS and its nodes use this pre-created role
+  EksTaskTag:
+    Type: String
+    Default: lab2-p3
+    Description: Value of the Task tag added to the task 3 resources
 Resources:
   Network:
     Type: AWS::CloudFormation::Stack
@@ -57,6 +93,92 @@ Resources:
         PrivateSubnetId: !GetAtt Network.Outputs.PrivateSubnetId
         PublicSecurityGroupId: !GetAtt Security.Outputs.PublicSecurityGroupId
         PrivateSecurityGroupId: !GetAtt Security.Outputs.PrivateSecurityGroupId
+  EksNetwork:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: ../templates/network.yaml
+      Parameters:
+        NamePrefix: !Sub '${NamePrefix}-eks'
+        AvailabilityZone: !Ref EksAvailabilityZone1
+        SecondAvailabilityZone: !Ref EksAvailabilityZone2
+        VpcCidr: !Ref EksVpcCidr
+        PublicSubnetCidr: !Ref EksPublicSubnet1Cidr
+        PublicSubnet2Cidr: !Ref EksPublicSubnet2Cidr
+        PrivateSubnetCidr: !Ref EksPrivateSubnet1Cidr
+        PrivateSubnet2Cidr: !Ref EksPrivateSubnet2Cidr
+        ClusterName: !Sub '${NamePrefix}-eks-cluster'
+      Tags:
+        - Key: Task
+          Value: !Ref EksTaskTag
+  EksSecurity:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: ../templates/security.yaml
+      Parameters:
+        NamePrefix: !Sub '${NamePrefix}-eks'
+        VpcId: !GetAtt EksNetwork.Outputs.VpcId
+        AdminCidr: !Ref AdminCidr
+        PrivateDescription: SSH, Jenkins and SonarQube from the bastion only
+        AllowCiPorts: 'true'
+      Tags:
+        - Key: Task
+          Value: !Ref EksTaskTag
+  EksCompute:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: ../templates/compute.yaml
+      Parameters:
+        NamePrefix: !Sub '${NamePrefix}-eks'
+        PublicName: !Sub '${NamePrefix}-eks-bastion'
+        PrivateName: !Sub '${NamePrefix}-eks-ci-srv'
+        AmiId: !Ref EksAmiId
+        InstanceType: t3.micro
+        PrivateInstanceType: t3.large
+        PrivateVolumeSize: '30'
+        PrivateInstanceProfile: LabInstanceProfile
+        PrivateMetadataHopLimit: '2'
+        KeyName: !Ref KeyName
+        PublicSubnetId: !GetAtt EksNetwork.Outputs.PublicSubnetId
+        PrivateSubnetId: !GetAtt EksNetwork.Outputs.PrivateSubnetId
+        PublicSecurityGroupId: !GetAtt EksSecurity.Outputs.PublicSecurityGroupId
+        PrivateSecurityGroupId: !GetAtt EksSecurity.Outputs.PrivateSecurityGroupId
+      Tags:
+        - Key: Task
+          Value: !Ref EksTaskTag
+  EksCluster:
+    Type: AWS::CloudFormation::Stack
+    # The GetAtt on EksNetwork outputs waits for the whole nested network stack (NAT route
+    # included), so worker nodes can reach the Internet and join the cluster
+    Properties:
+      TemplateURL: ../templates/cluster.yaml
+      Parameters:
+        ClusterName: !Sub '${NamePrefix}-eks-cluster'
+        KubernetesVersion: !Ref EksKubernetesVersion
+        ClusterRoleArn: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${EksRoleName}'
+        NodeRoleArn: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${EksRoleName}'
+        SubnetIds: !Join
+          - ','
+          - - !GetAtt EksNetwork.Outputs.PublicSubnetId
+            - !GetAtt EksNetwork.Outputs.PublicSubnet2Id
+            - !GetAtt EksNetwork.Outputs.PrivateSubnetId
+            - !GetAtt EksNetwork.Outputs.PrivateSubnet2Id
+        NodeSubnetIds: !Join
+          - ','
+          - - !GetAtt EksNetwork.Outputs.PrivateSubnetId
+            - !GetAtt EksNetwork.Outputs.PrivateSubnet2Id
+        ApiAccessSecurityGroupId: !GetAtt EksSecurity.Outputs.PrivateSecurityGroupId
+      Tags:
+        - Key: Task
+          Value: !Ref EksTaskTag
+  EksRegistry:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: ../templates/registry.yaml
+      Parameters:
+        Namespace: !Sub '${NamePrefix}/guestbook'
+      Tags:
+        - Key: Task
+          Value: !Ref EksTaskTag
 Outputs:
   VpcId:
     Value: !GetAtt Network.Outputs.VpcId
@@ -88,3 +210,22 @@ Outputs:
     Value: !GetAtt Compute.Outputs.PublicIp
   PrivateIp:
     Value: !GetAtt Compute.Outputs.PrivateIp
+  EksClusterName:
+    Value: !GetAtt EksCluster.Outputs.ClusterName
+  EksBastionPublicIp:
+    Value: !GetAtt EksCompute.Outputs.PublicIp
+  EksCiServerPrivateIp:
+    Value: !GetAtt EksCompute.Outputs.PrivateIp
+  EksWebRepositoryUri:
+    Value: !GetAtt EksRegistry.Outputs.WebRepositoryUri
+  EksGatewayRepositoryUri:
+    Value: !GetAtt EksRegistry.Outputs.GatewayRepositoryUri
+  EksEntryServiceRepositoryUri:
+    Value: !GetAtt EksRegistry.Outputs.EntryServiceRepositoryUri
+  EksLikeServiceRepositoryUri:
+    Value: !GetAtt EksRegistry.Outputs.LikeServiceRepositoryUri
+  EksSshTunnelCommand:
+    Value: !Sub
+      - 'ssh -i ~/.ssh/${KeyName}.pem -J ec2-user@${Bastion} -L 8080:localhost:8080 -L 9000:localhost:9000 ec2-user@${CiSrv}'
+      - Bastion: !GetAtt EksCompute.Outputs.PublicIp
+        CiSrv: !GetAtt EksCompute.Outputs.PrivateIp

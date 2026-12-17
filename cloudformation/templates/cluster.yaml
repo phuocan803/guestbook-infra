@@ -1,0 +1,79 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Amazon EKS control plane, managed node group and private API access
+Parameters:
+  ClusterName:
+    Type: String
+  KubernetesVersion:
+    Type: String
+    Default: '1.35'
+  ClusterRoleArn:
+    Type: String
+    Description: AWS Academy blocks iam:CreateRole, so pass the pre-created LabRole
+  NodeRoleArn:
+    Type: String
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets for the control plane ENIs (public and private, at least two AZs)
+  NodeSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Private subnets for the worker nodes
+  NodeInstanceType:
+    Type: String
+    Default: t3.medium
+  NodeDesiredSize:
+    Type: Number
+    Default: 2
+  NodeMinSize:
+    Type: Number
+    Default: 2
+  NodeMaxSize:
+    Type: Number
+    Default: 3
+  ApiAccessSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group allowed to reach the private API endpoint on 443 (ci-srv)
+Resources:
+  Cluster:
+    Type: AWS::EKS::Cluster
+    Properties:
+      Name: !Ref ClusterName
+      Version: !Ref KubernetesVersion
+      RoleArn: !Ref ClusterRoleArn
+      ResourcesVpcConfig:
+        SubnetIds: !Ref SubnetIds
+        EndpointPublicAccess: true
+        EndpointPrivateAccess: true
+      AccessConfig:
+        AuthenticationMode: API_AND_CONFIG_MAP
+        BootstrapClusterCreatorAdminPermissions: true
+  Workers:
+    Type: AWS::EKS::Nodegroup
+    Properties:
+      ClusterName: !Ref Cluster
+      NodegroupName: !Sub '${ClusterName}-workers'
+      NodeRole: !Ref NodeRoleArn
+      Subnets: !Ref NodeSubnetIds
+      InstanceTypes: [!Ref NodeInstanceType]
+      AmiType: AL2023_x86_64_STANDARD
+      ScalingConfig:
+        DesiredSize: !Ref NodeDesiredSize
+        MinSize: !Ref NodeMinSize
+        MaxSize: !Ref NodeMaxSize
+  ApiAccess:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !GetAtt Cluster.ClusterSecurityGroupId
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      SourceSecurityGroupId: !Ref ApiAccessSecurityGroupId
+      Description: kubectl from ci-srv
+Outputs:
+  ClusterName:
+    Value: !Ref Cluster
+  ClusterEndpoint:
+    Value: !GetAtt Cluster.Endpoint
+  ClusterSecurityGroupId:
+    Value: !GetAtt Cluster.ClusterSecurityGroupId
+  NodegroupName:
+    Value: !GetAtt Workers.NodegroupName

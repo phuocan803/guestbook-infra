@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Lab 1 network with public and private routes
+Description: Network with public and private routes; optional second AZ and EKS subnet tags
 Parameters:
   NamePrefix:
     Type: String
@@ -11,6 +11,23 @@ Parameters:
     Type: String
   PrivateSubnetCidr:
     Type: String
+  SecondAvailabilityZone:
+    Type: String
+    Default: ''
+    Description: Set together with PublicSubnet2Cidr and PrivateSubnet2Cidr for a two-AZ VPC (EKS)
+  PublicSubnet2Cidr:
+    Type: String
+    Default: ''
+  PrivateSubnet2Cidr:
+    Type: String
+    Default: ''
+  ClusterName:
+    Type: String
+    Default: ''
+    Description: EKS cluster name for the kubernetes.io subnet tags; empty for no tags
+Conditions:
+  HasSecondAz: !Not [!Equals [!Ref SecondAvailabilityZone, '']]
+  HasCluster: !Not [!Equals [!Ref ClusterName, '']]
 Resources:
   Vpc:
     Type: AWS::EC2::VPC
@@ -44,6 +61,8 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${NamePrefix}-public'
+        - !If [HasCluster, {Key: kubernetes.io/role/elb, Value: '1'}, !Ref 'AWS::NoValue']
+        - !If [HasCluster, {Key: !Sub 'kubernetes.io/cluster/${ClusterName}', Value: shared}, !Ref 'AWS::NoValue']
   PrivateSubnet:
     Type: AWS::EC2::Subnet
     Properties:
@@ -54,6 +73,42 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub '${NamePrefix}-private'
+        - !If [HasCluster, {Key: kubernetes.io/role/internal-elb, Value: '1'}, !Ref 'AWS::NoValue']
+        - !If [HasCluster, {Key: !Sub 'kubernetes.io/cluster/${ClusterName}', Value: shared}, !Ref 'AWS::NoValue']
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Condition: HasSecondAz
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1030]  # CIDR parameter defaults to '' when the second AZ is unused
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref SecondAvailabilityZone
+      CidrBlock: !Ref PublicSubnet2Cidr
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${NamePrefix}-public-2'
+        - !If [HasCluster, {Key: kubernetes.io/role/elb, Value: '1'}, !Ref 'AWS::NoValue']
+        - !If [HasCluster, {Key: !Sub 'kubernetes.io/cluster/${ClusterName}', Value: shared}, !Ref 'AWS::NoValue']
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Condition: HasSecondAz
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1030]  # CIDR parameter defaults to '' when the second AZ is unused
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref SecondAvailabilityZone
+      CidrBlock: !Ref PrivateSubnet2Cidr
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${NamePrefix}-private-2'
+        - !If [HasCluster, {Key: kubernetes.io/role/internal-elb, Value: '1'}, !Ref 'AWS::NoValue']
+        - !If [HasCluster, {Key: !Sub 'kubernetes.io/cluster/${ClusterName}', Value: shared}, !Ref 'AWS::NoValue']
   PublicRouteTable:
     Type: AWS::EC2::RouteTable
     Properties:
@@ -72,6 +127,12 @@ Resources:
     Type: AWS::EC2::SubnetRouteTableAssociation
     Properties:
       SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+  PublicAssociation2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasSecondAz
+    Properties:
+      SubnetId: !Ref PublicSubnet2
       RouteTableId: !Ref PublicRouteTable
   NatEip:
     Type: AWS::EC2::EIP
@@ -109,6 +170,12 @@ Resources:
     Properties:
       SubnetId: !Ref PrivateSubnet
       RouteTableId: !Ref PrivateRouteTable
+  PrivateAssociation2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasSecondAz
+    Properties:
+      SubnetId: !Ref PrivateSubnet2
+      RouteTableId: !Ref PrivateRouteTable
 Outputs:
   VpcId:
     Value: !Ref Vpc
@@ -116,6 +183,12 @@ Outputs:
     Value: !Ref PublicSubnet
   PrivateSubnetId:
     Value: !Ref PrivateSubnet
+  PublicSubnet2Id:
+    Condition: HasSecondAz
+    Value: !Ref PublicSubnet2
+  PrivateSubnet2Id:
+    Condition: HasSecondAz
+    Value: !Ref PrivateSubnet2
   InternetGatewayId:
     Value: !Ref InternetGateway
   NatGatewayId:

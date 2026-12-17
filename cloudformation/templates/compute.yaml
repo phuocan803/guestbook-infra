@@ -18,6 +18,32 @@ Parameters:
     Type: AWS::EC2::SecurityGroup::Id
   PrivateSecurityGroupId:
     Type: AWS::EC2::SecurityGroup::Id
+  # Optional overrides; the defaults keep the Lab 1 bastion/private pair unchanged
+  PublicName:
+    Type: String
+    Default: ''
+  PrivateName:
+    Type: String
+    Default: ''
+  PrivateInstanceType:
+    Type: String
+    Default: ''
+  PrivateVolumeSize:
+    Type: Number
+    Default: 8
+  PrivateInstanceProfile:
+    Type: String
+    Default: ''
+  PrivateMetadataHopLimit:
+    Type: String
+    Default: ''
+    Description: IMDSv2 hop limit; 2 lets containers on the instance reach instance credentials
+Conditions:
+  HasPublicName: !Not [!Equals [!Ref PublicName, '']]
+  HasPrivateName: !Not [!Equals [!Ref PrivateName, '']]
+  HasPrivateInstanceType: !Not [!Equals [!Ref PrivateInstanceType, '']]
+  HasPrivateInstanceProfile: !Not [!Equals [!Ref PrivateInstanceProfile, '']]
+  HasPrivateHopLimit: !Not [!Equals [!Ref PrivateMetadataHopLimit, '']]
 Resources:
   PublicInstance:
     Type: AWS::EC2::Instance
@@ -43,23 +69,25 @@ Resources:
           GroupSet: [!Ref PublicSecurityGroupId]
       Tags:
         - Key: Name
-          Value: !Sub '${NamePrefix}-public'
+          Value: !If [HasPublicName, !Ref PublicName, !Sub '${NamePrefix}-public']
         - Key: ManagedBy
           Value: CloudFormation
   PrivateInstance:
     Type: AWS::EC2::Instance
     Properties:
       ImageId: !Ref AmiId
-      InstanceType: !Ref InstanceType
+      InstanceType: !If [HasPrivateInstanceType, !Ref PrivateInstanceType, !Ref InstanceType]
+      IamInstanceProfile: !If [HasPrivateInstanceProfile, !Ref PrivateInstanceProfile, !Ref 'AWS::NoValue']
       KeyName: !Ref KeyName
       MetadataOptions:
         HttpEndpoint: enabled
         HttpTokens: required
+        HttpPutResponseHopLimit: !If [HasPrivateHopLimit, !Ref PrivateMetadataHopLimit, !Ref 'AWS::NoValue']
       BlockDeviceMappings:
         - DeviceName: /dev/xvda
           Ebs:
             VolumeType: gp3
-            VolumeSize: 8
+            VolumeSize: !Ref PrivateVolumeSize
             Encrypted: true
             DeleteOnTermination: true
       NetworkInterfaces:
@@ -70,7 +98,7 @@ Resources:
           GroupSet: [!Ref PrivateSecurityGroupId]
       Tags:
         - Key: Name
-          Value: !Sub '${NamePrefix}-private'
+          Value: !If [HasPrivateName, !Ref PrivateName, !Sub '${NamePrefix}-private']
         - Key: ManagedBy
           Value: CloudFormation
 Outputs:
