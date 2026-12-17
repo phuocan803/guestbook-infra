@@ -7,6 +7,7 @@ Deploy the lab infrastructure on AWS using reusable network, security and comput
 - **Network:** VPC, public/private subnets, Internet Gateway, NAT Gateway and route tables.
 - **Security:** Dedicated EC2 security groups and a default SG with no inbound or outbound rules.
 - **Compute:** One public bastion and one private EC2 instance.
+- **Lab 2, task 3 (`eks.tf`):** A second VPC across two AZs with a bastion, a private Jenkins/SonarQube server (`ci-srv`), an Amazon EKS cluster and ECR repositories for the guestbook microservices. It reuses the same network, security and compute modules and lives in the same state.
 
 ## Configuration
 
@@ -31,6 +32,12 @@ Deploy the lab infrastructure on AWS using reusable network, security and comput
 | [network](modules/network/README.md) | Creates the VPC and routing infrastructure. |
 | [security](modules/security/README.md) | Configures security groups. |
 | [compute](modules/compute/README.md) | Creates the public and private EC2 instances. |
+| cluster | Creates the EKS control plane, the managed node group and API access rules. |
+| registry | Creates one ECR repository per microservice. |
+
+The network, security and compute modules keep their Lab 1 defaults; task 3 passes extra inputs (multiple AZs, Jenkins/SonarQube ports, a larger private instance with `LabInstanceProfile`).
+
+Task 3 resources carry `var.tags` plus `var.eks_tags` (for example `Task = "lab2-p3"`). EKS and its nodes use the pre-created `LabRole` because AWS Academy blocks `iam:CreateRole`.
 
 ## Deployment
 
@@ -88,6 +95,8 @@ Inspect deployment outputs:
 ```bash
 terraform -chdir=terraform/environments/lab output
 ```
+
+For task 3, `terraform output eks` prints the cluster name, ECR URLs and the SSH tunnel command for Jenkins (8080) and SonarQube (9000). The application code and Jenkinsfile are in [guestbook-app](https://github.com/phuocan803/guestbook-app).
 
 Verify that:
 

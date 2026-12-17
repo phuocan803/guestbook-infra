@@ -17,3 +17,13 @@ output "inventory" {
     private_ip                = module.compute.private_ip
   }
 }
+
+output "eks" {
+  value = {
+    cluster_name        = module.eks_cluster.cluster_name
+    bastion_public_ip   = module.eks_compute.public_ip
+    ci_srv_private_ip   = module.eks_compute.private_ip
+    ecr_repository_urls = module.eks_registry.repository_urls
+    ssh_tunnel_command  = "ssh -i ~/.ssh/${var.key_name}.pem -J ec2-user@${module.eks_compute.public_ip} -L 8080:localhost:8080 -L 9000:localhost:9000 ec2-user@${module.eks_compute.private_ip}"
+  }
+}

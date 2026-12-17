@@ -22,17 +22,17 @@ module "private" {
   version = "5.3.0"
 
   name        = "${var.name}-private-ec2"
-  description = "SSH from the public EC2 security group only"
+  description = var.private_description
   vpc_id      = var.vpc_id
 
-  computed_ingress_with_source_security_group_id = [{
-    from_port                = 22
-    to_port                  = 22
+  computed_ingress_with_source_security_group_id = [for key, port in var.private_ingress_ports : {
+    from_port                = port
+    to_port                  = port
     protocol                 = "tcp"
-    description              = "Bastion SSH"
+    description              = key == "ssh" ? "Bastion SSH" : "${title(key)} from bastion"
     source_security_group_id = module.public.security_group_id
   }]
-  number_of_computed_ingress_with_source_security_group_id = 1
+  number_of_computed_ingress_with_source_security_group_id = length(var.private_ingress_ports)
   egress_rules                                             = ["all-all"]
   tags                                                     = var.tags
 }

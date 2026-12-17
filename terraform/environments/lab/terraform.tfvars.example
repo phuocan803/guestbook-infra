@@ -14,3 +14,9 @@ tags = {
   Environment = "lab"
   ManagedBy   = "Terraform"
 }
+
+# Lab 2, task 3 (EKS); every eks_* variable has a default, override only when needed
+eks_cluster_name = "lab-eks-cluster"
+eks_tags = {
+  Task = "lab2-p3"
+}
